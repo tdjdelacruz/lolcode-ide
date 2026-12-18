@@ -1,3 +1,5 @@
+import { DiagnosticBag } from "../common";
+import type { SourceSpan } from "../common";
 import type {
   BinaryExpressionNode,
   ConditionalNode,
@@ -5,70 +7,103 @@ import type {
   ProgramNode,
   StatementNode,
 } from "../parser";
-import type { SourceSpan } from "../lexer";
-import type { SemanticDiagnostic, SemanticDiagnosticCode } from "./diagnostic";
+import type { SemanticDiagnosticCode } from "./diagnostic";
 import type { SemanticResult } from "./result";
-import type { SemanticType, SymbolInfo } from "./types";
+import type { ItState, SemanticType, SymbolTable } from "./types";
 
+/** Everything the analyzer tracks while walking statements in order. */
+interface AnalysisState {
+  symbols: SymbolTable;
+  it: ItState;
+}
+
+const isNumeric = (type: SemanticType) => type === "NUMBR" || type === "NUMBAR";
+
+/** Joins the types a variable may have after two alternative branches. */
+function mergeTypes(a: SemanticType, b: SemanticType): SemanticType {
+  if (a === b) return a;
+  if (isNumeric(a) && isNumeric(b)) return "NUMBAR";
+  return "UNKNOWN";
+}
+
+function cloneState(state: AnalysisState): AnalysisState {
+  return {
+    symbols: new Map(
+      [...state.symbols].map(([name, symbol]) => [name, { ...symbol }]),
+    ),
+    it: { ...state.it },
+  };
+}
+
+/**
+ * Static checker: tracks declarations, initialization and inferred types in
+ * program order. It never evaluates the program.
+ *
+ * To avoid cascades, any operation with an `UNKNOWN` operand yields
+ * `UNKNOWN` silently: the original error has already been reported.
+ */
 export class SemanticAnalyzer {
-  private diagnostics: SemanticDiagnostic[] = [];
-  private symbols = new Map<string, SymbolInfo>();
-  private itType: SemanticType = "NOOB";
-  private itInitialized = false;
+  private diagnostics = new DiagnosticBag<SemanticDiagnosticCode>("semantic");
+  private state: AnalysisState = SemanticAnalyzer.initialState();
+
+  private static initialState(): AnalysisState {
+    return { symbols: new Map(), it: { type: "NOOB", initialized: false } };
+  }
 
   analyze(program: ProgramNode): SemanticResult {
-    this.diagnostics = [];
-    this.symbols = new Map();
-    this.itType = "NOOB";
-    this.itInitialized = false;
+    this.diagnostics = new DiagnosticBag("semantic");
+    this.state = SemanticAnalyzer.initialState();
 
     this.analyzeStatements(program.body);
 
-    return {
-      ast: program,
-      diagnostics: [...this.diagnostics],
-      symbols: new Map(this.symbols),
-    };
+    const { symbols, it } = cloneState(this.state);
+    return { diagnostics: this.diagnostics.toArray(), symbols, it };
   }
 
-  private analyzeStatements(statements: StatementNode[]): void {
+  // ------------------------------------------------------------- statements
+
+  private analyzeStatements(statements: readonly StatementNode[]): void {
     for (const statement of statements) this.analyzeStatement(statement);
   }
 
   private analyzeStatement(statement: StatementNode): void {
     switch (statement.kind) {
       case "VariableDeclaration": {
-        if (this.symbols.has(statement.name)) {
-          this.report(
-            "SEM001",
-            `Variable '${statement.name}' is already declared.`,
-            statement.span,
-          );
-          if (statement.initializer)
-            this.inferExpression(statement.initializer);
-          return;
-        }
-
         const type = statement.initializer
           ? this.inferExpression(statement.initializer)
           : "NOOB";
-        this.symbols.set(statement.name, {
+        const existing = this.state.symbols.get(statement.name);
+        if (existing) {
+          this.error(
+            "SEM001",
+            `Variable '${statement.name}' is already declared.`,
+            statement.nameSpan,
+            [
+              {
+                message: `'${statement.name}' was first declared here.`,
+                span: existing.declarationSpan,
+              },
+            ],
+          );
+          return;
+        }
+        this.state.symbols.set(statement.name, {
           name: statement.name,
           type,
-          initialized: Boolean(statement.initializer),
-          declarationSpan: statement.span,
+          initialized: statement.initializer !== undefined,
+          declarationSpan: statement.nameSpan,
         });
         return;
       }
 
       case "Assignment": {
-        const symbol = this.symbols.get(statement.name);
         const valueType = this.inferExpression(statement.value);
+        const symbol = this.state.symbols.get(statement.name);
         if (!symbol) {
-          this.report(
+          this.error(
             "SEM004",
-            `Cannot assign to undeclared variable '${statement.name}'.`,
-            statement.span,
+            `Cannot assign to undeclared variable '${statement.name}'. Declare it first with I HAS A.`,
+            statement.nameSpan,
           );
           return;
         }
@@ -78,24 +113,32 @@ export class SemanticAnalyzer {
       }
 
       case "Output":
+        // VISIBLE accepts any type and does not change IT.
         for (const value of statement.values) this.inferExpression(value);
         return;
 
       case "Input": {
-        const symbol = this.symbols.get(statement.name);
+        const symbol = this.state.symbols.get(statement.name);
         if (!symbol) {
-          this.report(
+          this.error(
             "SEM002",
             `Input target '${statement.name}' has not been declared.`,
-            statement.span,
+            statement.nameSpan,
           );
           return;
         }
-        // Input is text from the user's perspective; its value is a YARN.
+        // Input is always read as text.
         symbol.type = "YARN";
         symbol.initialized = true;
         return;
       }
+
+      case "ExpressionStatement":
+        this.state.it = {
+          type: this.inferExpression(statement.expression),
+          initialized: true,
+        };
+        return;
 
       case "Conditional":
         this.analyzeConditional(statement);
@@ -107,44 +150,48 @@ export class SemanticAnalyzer {
   }
 
   private analyzeConditional(node: ConditionalNode): void {
-    if (!this.itInitialized) {
-      this.report(
+    const { it } = this.state;
+    const headerSpan = node.keywordSpan;
+    if (!it.initialized) {
+      this.error(
         "SEM008",
-        "O RLY? is used before IT has received a value in the supported language subset.",
-        node.span,
+        "O RLY? checks IT, but IT has no value yet. Put an expression on the line before O RLY?.",
+        headerSpan,
+      );
+    } else if (it.type !== "TROOF" && it.type !== "UNKNOWN") {
+      this.warning(
+        "SEM010",
+        `O RLY? expects IT to be a TROOF; IT is ${it.type} and will be cast.`,
+        headerSpan,
       );
     }
 
-    // Analyze both branches in isolated symbol-table snapshots. A declaration
-    // made in one branch is not assumed to exist after the conditional.
-    const before = this.cloneSymbols();
-    const beforeItType = this.itType;
-    const beforeItInitialized = this.itInitialized;
+    // Each branch starts from the same state. Afterwards only variables that
+    // existed before the conditional survive, with their types merged.
+    const before = cloneState(this.state);
 
     this.analyzeStatements(node.thenBody);
-    const thenSymbols = this.cloneSymbols();
+    const afterThen = this.state;
 
-    this.symbols = this.cloneMap(before);
-    this.itType = beforeItType;
-    this.itInitialized = beforeItInitialized;
+    this.state = cloneState(before);
     this.analyzeStatements(node.elseBody);
-    const elseSymbols = this.cloneSymbols();
+    const afterElse = this.state;
 
-    // Keep only symbols that existed before the branch. Merge assignments to
-    // existing variables conservatively: retain a type only if both branches
-    // agree; otherwise mark it UNKNOWN.
-    this.symbols = this.cloneMap(before);
-    for (const [name, original] of this.symbols) {
-      const thenValue = thenSymbols.get(name);
-      const elseValue = elseSymbols.get(name);
-      if (!thenValue || !elseValue) continue;
-      original.initialized = thenValue.initialized && elseValue.initialized;
-      original.type =
-        thenValue.type === elseValue.type ? thenValue.type : "UNKNOWN";
+    this.state = before;
+    for (const [name, symbol] of before.symbols) {
+      const a = afterThen.symbols.get(name);
+      const b = afterElse.symbols.get(name);
+      if (!a || !b) continue;
+      symbol.type = mergeTypes(a.type, b.type);
+      symbol.initialized = a.initialized && b.initialized;
     }
-    this.itType = beforeItType;
-    this.itInitialized = beforeItInitialized;
+    before.it = {
+      type: mergeTypes(afterThen.it.type, afterElse.it.type),
+      initialized: afterThen.it.initialized && afterElse.it.initialized,
+    };
   }
+
+  // ------------------------------------------------------------ expressions
 
   private inferExpression(expression: ExpressionNode): SemanticType {
     switch (expression.kind) {
@@ -158,10 +205,11 @@ export class SemanticAnalyzer {
         return "NOOB";
       case "ErrorExpression":
         return "UNKNOWN";
+
       case "Identifier": {
-        const symbol = this.symbols.get(expression.name);
+        const symbol = this.state.symbols.get(expression.name);
         if (!symbol) {
-          this.report(
+          this.error(
             "SEM002",
             `Variable '${expression.name}' has not been declared.`,
             expression.span,
@@ -169,37 +217,47 @@ export class SemanticAnalyzer {
           return "UNKNOWN";
         }
         if (!symbol.initialized) {
-          this.report(
+          this.error(
             "SEM003",
-            `Variable '${expression.name}' is used before it is initialized.`,
+            `Variable '${expression.name}' is used before it is given a value.`,
             expression.span,
+            [
+              {
+                message: `'${expression.name}' is declared here without ITZ.`,
+                span: symbol.declarationSpan,
+              },
+            ],
           );
           return "UNKNOWN";
         }
         return symbol.type;
       }
+
       case "ItReference":
-        if (!this.itInitialized) {
-          this.report(
+        if (!this.state.it.initialized) {
+          this.error(
             "SEM008",
             "IT is read before it has received a value.",
             expression.span,
           );
           return "UNKNOWN";
         }
-        return this.itType;
+        return this.state.it.type;
+
       case "UnaryExpression": {
-        const operandType = this.inferExpression(expression.operand);
-        if (operandType !== "TROOF" && operandType !== "UNKNOWN") {
-          this.report(
+        const operand = this.inferExpression(expression.operand);
+        if (operand === "UNKNOWN") return "UNKNOWN";
+        if (operand !== "TROOF") {
+          this.error(
             "SEM006",
-            `NOT expects TROOF; received ${operandType}.`,
+            `NOT expects a TROOF operand; received ${operand}.`,
             expression.span,
           );
           return "UNKNOWN";
         }
         return "TROOF";
       }
+
       case "BinaryExpression":
         return this.inferBinaryExpression(expression);
     }
@@ -212,6 +270,7 @@ export class SemanticAnalyzer {
     const right = this.inferExpression(expression.right);
     if (left === "UNKNOWN" || right === "UNKNOWN") return "UNKNOWN";
 
+    const op = expression.operator.replace("_", " ");
     switch (expression.operator) {
       case "SUM_OF":
       case "DIFF_OF":
@@ -220,49 +279,59 @@ export class SemanticAnalyzer {
       case "MOD_OF":
       case "BIGGR_OF":
       case "SMALLR_OF": {
-        if (!this.isNumeric(left) || !this.isNumeric(right)) {
-          this.report(
+        if (!isNumeric(left) || !isNumeric(right)) {
+          this.error(
             "SEM005",
-            `${expression.operator} expects NUMBR or NUMBAR operands; received ${left} and ${right}.`,
+            `${op} expects NUMBR or NUMBAR operands; received ${left} and ${right}.`,
             expression.span,
           );
           return "UNKNOWN";
         }
+        const isDivision =
+          expression.operator === "QUOSHUNT_OF" ||
+          expression.operator === "MOD_OF";
+        if (
+          isDivision &&
+          expression.right.kind === "NumberLiteral" &&
+          expression.right.value === 0
+        ) {
+          this.error("SEM011", `${op} divides by zero.`, expression.right.span);
+        }
+        // QUOSHUNT OF is typed NUMBAR because the result may be fractional.
         return expression.operator === "QUOSHUNT_OF" ||
           left === "NUMBAR" ||
           right === "NUMBAR"
           ? "NUMBAR"
           : "NUMBR";
       }
+
       case "BOTH_OF":
       case "EITHER_OF":
       case "WON_OF":
         if (left !== "TROOF" || right !== "TROOF") {
-          this.report(
+          this.error(
             "SEM006",
-            `${expression.operator} expects TROOF operands; received ${left} and ${right}.`,
+            `${op} expects TROOF operands; received ${left} and ${right}.`,
             expression.span,
           );
           return "UNKNOWN";
         }
         return "TROOF";
+
       case "BOTH_SAEM":
       case "DIFFRINT":
         if (left === "NOOB" || right === "NOOB") {
-          this.report(
+          this.error(
             "SEM009",
-            `${expression.operator} cannot compare NOOB values in this language subset.`,
+            `${op} cannot compare NOOB values.`,
             expression.span,
           );
           return "UNKNOWN";
         }
-        if (
-          left !== right &&
-          !(this.isNumeric(left) && this.isNumeric(right))
-        ) {
-          this.report(
+        if (left !== right && !(isNumeric(left) && isNumeric(right))) {
+          this.error(
             "SEM007",
-            `${expression.operator} compares compatible types; received ${left} and ${right}.`,
+            `${op} needs operands of compatible types; received ${left} and ${right}.`,
             expression.span,
           );
           return "UNKNOWN";
@@ -271,24 +340,23 @@ export class SemanticAnalyzer {
     }
   }
 
-  private isNumeric(type: SemanticType): boolean {
-    return type === "NUMBR" || type === "NUMBAR";
-  }
+  // ---------------------------------------------------------------- helpers
 
-  private report(
+  private error(
     code: SemanticDiagnosticCode,
     message: string,
     span: SourceSpan,
-  ): void {
-    this.diagnostics.push({ code, severity: "error", message, span });
+    related?: { message: string; span: SourceSpan }[],
+  ) {
+    this.diagnostics.error(code, message, span, related);
   }
 
-  private cloneSymbols(): Map<string, SymbolInfo> {
-    return this.cloneMap(this.symbols);
-  }
-
-  private cloneMap(source: Map<string, SymbolInfo>): Map<string, SymbolInfo> {
-    return new Map([...source].map(([name, symbol]) => [name, { ...symbol }]));
+  private warning(
+    code: SemanticDiagnosticCode,
+    message: string,
+    span: SourceSpan,
+  ) {
+    this.diagnostics.warning(code, message, span);
   }
 }
 

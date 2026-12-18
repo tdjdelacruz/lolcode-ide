@@ -1,9 +1,9 @@
-import type { ProgramNode } from "../parser";
 import type { SemanticDiagnostic } from "./diagnostic";
-import type { SymbolInfo } from "./types";
+import type { ItState, SymbolTable } from "./types";
 
 export interface SemanticResult {
-  ast: ProgramNode;
   diagnostics: SemanticDiagnostic[];
-  symbols: Map<string, SymbolInfo>;
+  symbols: SymbolTable;
+  /** State of `IT` at the end of the program. */
+  it: ItState;
 }

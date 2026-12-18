@@ -1,9 +1,10 @@
-import type { SourceSpan } from "./source";
+import type { Diagnostic } from "../common";
+
 export type LexerDiagnosticCode =
-  "LEX001" | "LEX002" | "LEX003" | "LEX004" | "LEX005";
-export interface LexerDiagnostic {
-  code: LexerDiagnosticCode;
-  severity: "error";
-  message: string;
-  span: SourceSpan;
-}
+  | "LEX001" // unterminated string
+  | "LEX002" // invalid string escape
+  | "LEX003" // unterminated block comment
+  | "LEX004" // invalid character
+  | "LEX005"; // malformed number
+
+export type LexerDiagnostic = Diagnostic<LexerDiagnosticCode>;

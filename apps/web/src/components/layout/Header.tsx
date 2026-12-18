@@ -1,15 +1,21 @@
 import { BookOpen, Braces, Code2 } from "lucide-react";
-type Page = "ide" | "docs";
-export function Header({
-  activePage,
-  onNavigate,
-}: {
+import type { LucideIcon } from "lucide-react";
+import type { Page } from "../../app/navigation";
+
+const NAV_ITEMS: { page: Page; label: string; icon: LucideIcon }[] = [
+  { page: "ide", label: "Playground", icon: Code2 },
+  { page: "docs", label: "Language guide", icon: BookOpen },
+];
+
+interface HeaderProps {
   activePage: Page;
   onNavigate: (page: Page) => void;
-}) {
+}
+
+export function Header({ activePage, onNavigate }: HeaderProps) {
   return (
     <header className="topbar">
-      <button className="brand" onClick={() => onNavigate("ide")}>
+      <button type="button" className="brand" onClick={() => onNavigate("ide")}>
         <span className="brand-mark">
           <Braces size={21} />
         </span>
@@ -18,23 +24,19 @@ export function Header({
         </span>
         <span className="version-pill">1.3</span>
       </button>
-      <nav className="topnav">
-        <button
-          className={activePage === "ide" ? "nav-link active" : "nav-link"}
-          onClick={() => onNavigate("ide")}
-        >
-          <Code2 size={16} /> Playground
-        </button>
-        <button
-          className={activePage === "docs" ? "nav-link active" : "nav-link"}
-          onClick={() => onNavigate("docs")}
-        >
-          <BookOpen size={16} /> Language guide
-        </button>
+      <nav className="topnav" aria-label="Main">
+        {NAV_ITEMS.map(({ page, label, icon: Icon }) => (
+          <button
+            key={page}
+            type="button"
+            className={activePage === page ? "nav-link active" : "nav-link"}
+            aria-current={activePage === page ? "page" : undefined}
+            onClick={() => onNavigate(page)}
+          >
+            <Icon size={16} /> {label}
+          </button>
+        ))}
       </nav>
-      <div className="topbar-right">
-        <span className="engine-dot" /> Static analysis enabled
-      </div>
     </header>
   );
 }

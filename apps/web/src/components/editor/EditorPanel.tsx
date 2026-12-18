@@ -1,15 +1,68 @@
+import { useEffect, useRef } from "react";
 import Editor from "@monaco-editor/react";
-import { Play, RotateCcw, FileCode2 } from "lucide-react";
-import { examples } from "../../lib/samples";
-interface Props {
-  code: string;
-  onChange: (value: string) => void;
-  onAnalyze: () => void;
-  onReset: () => void;
+import type { Monaco, OnMount } from "@monaco-editor/react";
+import { FileCode2, RotateCcw } from "lucide-react";
+import type { AnalysisResult } from "@lolcode/language-core";
+import { examples } from "../../content/examples";
+import {
+  LANGUAGE_ID,
+  THEME_ID,
+  registerLolcode,
+  setDiagnosticMarkers,
+} from "../../editor/lolcode-language";
+import { useWorkspace } from "../../state/workspace";
+
+type CodeEditor = Parameters<OnMount>[0];
+
+interface EditorPanelProps {
+  result: AnalysisResult | null;
 }
-export function EditorPanel({ code, onChange, onAnalyze, onReset }: Props) {
+
+export function EditorPanel({ result }: EditorPanelProps) {
+  const code = useWorkspace((s) => s.code);
+  const setCode = useWorkspace((s) => s.setCode);
+  const resetCode = useWorkspace((s) => s.resetCode);
+  const reveal = useWorkspace((s) => s.reveal);
+
+  const monacoRef = useRef<Monaco | null>(null);
+  const editorRef = useRef<CodeEditor | null>(null);
+  // Language providers are registered once and read the latest result from here.
+  const resultRef = useRef(result);
+  resultRef.current = result;
+
+  // Keep squiggles in sync with the latest analysis.
+  useEffect(() => {
+    const monaco = monacoRef.current;
+    const model = editorRef.current?.getModel();
+    if (monaco && model)
+      setDiagnosticMarkers(monaco, model, result?.diagnostics ?? []);
+  }, [result]);
+
+  // Jump to a location requested from one of the result panels.
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!editor || !reveal) return;
+    const { start, end } = reveal.span;
+    editor.setSelection({
+      startLineNumber: start.line,
+      startColumn: start.column,
+      endLineNumber: end.line,
+      endColumn: end.column,
+    });
+    editor.revealLineInCenterIfOutsideViewport(start.line);
+    editor.focus();
+  }, [reveal]);
+
+  const handleMount: OnMount = (editor, monaco) => {
+    editorRef.current = editor;
+    monacoRef.current = monaco;
+    const model = editor.getModel();
+    if (model)
+      setDiagnosticMarkers(monaco, model, resultRef.current?.diagnostics ?? []);
+  };
+
   return (
-    <section className="panel editor-panel">
+    <section className="panel editor-panel" aria-label="Code editor">
       <div className="panel-heading">
         <div className="panel-title">
           <FileCode2 size={16} /> <span>main.lol</span>
@@ -18,55 +71,62 @@ export function EditorPanel({ code, onChange, onAnalyze, onReset }: Props) {
         <div className="editor-actions">
           <select
             className="example-select"
-            defaultValue=""
+            aria-label="Load an example program"
+            value=""
             onChange={(e) => {
-              const sample = examples.find((x) => x.name === e.target.value);
-              if (sample) onChange(sample.code);
-              e.currentTarget.value = "";
+              const example = examples.find((x) => x.name === e.target.value);
+              if (example) setCode(example.code);
             }}
           >
             <option value="" disabled>
               Load example
             </option>
             {examples.map((x) => (
-              <option key={x.name}>{x.name}</option>
+              <option key={x.name} value={x.name}>
+                {x.name}
+              </option>
             ))}
           </select>
           <button
+            type="button"
             className="icon-button"
-            onClick={onReset}
-            title="Reset starter code"
+            onClick={resetCode}
+            title="Reset to starter code"
+            aria-label="Reset to starter code"
           >
             <RotateCcw size={15} />
-          </button>
-          <button className="run-button" onClick={onAnalyze}>
-            <Play size={15} fill="currentColor" /> Analyze
           </button>
         </div>
       </div>
       <div className="editor-wrap">
         <Editor
           height="100%"
-          language="plaintext"
-          theme="vs-dark"
+          language={LANGUAGE_ID}
+          theme={THEME_ID}
           value={code}
-          onChange={(v) => onChange(v ?? "")}
+          beforeMount={(monaco) =>
+            registerLolcode(monaco, () => resultRef.current)
+          }
+          onMount={handleMount}
+          onChange={(value) => setCode(value ?? "")}
+          loading={<div className="empty-state">Loading editor…</div>}
           options={{
             minimap: { enabled: false },
             fontSize: 14,
-            fontFamily: "'JetBrains Mono', monospace",
+            fontFamily: "'JetBrains Mono', ui-monospace, monospace",
             lineNumbers: "on",
             scrollBeyondLastLine: false,
             automaticLayout: true,
             tabSize: 2,
             wordWrap: "on",
             padding: { top: 18, bottom: 18 },
+            fixedOverflowWidgets: true,
           }}
         />
       </div>
       <div className="editor-footer">
         <span>LOLCODE 1.3 subset</span>
-        <span>Static analysis · No runtime execution</span>
+        <span>Checked as you type · No runtime execution</span>
       </div>
     </section>
   );

@@ -1,4 +1,4 @@
-export * from "./ast";
-export * from "./diagnostic";
-export * from "./result";
+export type * from "./ast";
+export type * from "./diagnostic";
+export type * from "./result";
 export { Parser, parseTokens } from "./parser";

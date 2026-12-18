@@ -1,37 +1,34 @@
 import { tokenize } from "../lexer";
 import { parseTokens } from "../parser";
 import { analyze } from "../semantic";
-
 import { combineDiagnostics } from "./diagnostics";
-import type { AnalysisResult } from "./results";
+import type { AnalysisDiagnostic, AnalysisResult } from "./results";
 
+/**
+ * Runs the full front end: lexer → parser → semantic analyzer.
+ * Each stage runs even if an earlier one reported errors, so the IDE can show
+ * as much feedback as possible. Never throws on user-authored input.
+ */
 export function analyzeSource(source: string): AnalysisResult {
-  // Stage 1: Lexical analysis
-  const lexerResult = tokenize(source);
+  const lexed = tokenize(source);
+  const parsed = parseTokens(lexed.tokens);
+  const checked = analyze(parsed.ast);
 
-  // Stage 2: Syntax analysis
-  const parserResult = parseTokens(lexerResult.tokens);
-
-  // Stage 3: Semantic analysis
-  const semanticResult = analyze(parserResult.ast);
-
-  // Stage 4: Combine all diagnostics
-  const diagnostics = combineDiagnostics(
-    lexerResult.diagnostics,
-    parserResult.diagnostics,
-    semanticResult.diagnostics,
+  const diagnostics = combineDiagnostics<AnalysisDiagnostic>(
+    lexed.diagnostics,
+    parsed.diagnostics,
+    checked.diagnostics,
   );
+  const errorCount = diagnostics.filter((d) => d.severity === "error").length;
 
   return {
     source,
-    tokens: lexerResult.tokens,
-    ast: parserResult.ast,
+    tokens: lexed.tokens,
+    ast: parsed.ast,
     diagnostics,
-    semantic: {
-      symbols: semanticResult.symbols,
-    },
-    hasErrors: diagnostics.some(
-      (diagnostic) => diagnostic.severity === "error",
-    ),
+    semantic: { symbols: checked.symbols, it: checked.it },
+    errorCount,
+    warningCount: diagnostics.filter((d) => d.severity === "warning").length,
+    hasErrors: errorCount > 0,
   };
 }

@@ -200,17 +200,21 @@ This is a conservative MVP rule. If exact LOLCODE 1.3 coercion behavior is imple
 
 ## 10. Diagnostics
 
-| Code     | Name                         | Severity      | Trigger                                                   |
-| -------- | ---------------------------- | ------------- | --------------------------------------------------------- |
-| `SEM001` | Undeclared variable          | Error         | Read or assignment target not declared                    |
-| `SEM002` | Duplicate declaration        | Error         | Same variable declared twice in one scope                 |
-| `SEM003` | Invalid operand type         | Error         | Operator receives unsupported type                        |
-| `SEM004` | Invalid comparison           | Error         | Comparison operands are incompatible under MVP rules      |
-| `SEM005` | Invalid conditional type     | Warning       | `IT` has a known non-TROOF type at `O RLY?`               |
-| `SEM006` | Uninitialized variable read  | Warning       | Variable is read before receiving a non-NOOB value        |
-| `SEM007` | Division by zero             | Error         | `QUOSHUNT OF` has a statically known literal zero divisor |
-| `SEM008` | Invalid input target         | Error         | `GIMMEH` target is undeclared                             |
-| `SEM009` | Unsupported semantic feature | Warning/Error | Deferred feature reaches semantic analysis                |
+These are the codes the analyzer emits (`packages/language-core/src/semantic/diagnostic.ts`; the IDE's reference page renders `DIAGNOSTIC_CATALOG`). Unsupported features are rejected by the parser as `SYN009`, so they never reach semantic analysis.
+
+| Code     | Name                        | Severity | Trigger                                                         |
+| -------- | --------------------------- | -------- | --------------------------------------------------------------- |
+| `SEM001` | Duplicate declaration       | Error    | Same variable declared twice; related span → first declaration  |
+| `SEM002` | Undeclared variable         | Error    | Read or `GIMMEH` target not declared                            |
+| `SEM003` | Uninitialized variable read | Error    | Variable declared without `ITZ` is read before assignment       |
+| `SEM004` | Assignment to undeclared    | Error    | `x R …` where `x` was never declared                            |
+| `SEM005` | Invalid arithmetic operands | Error    | Arithmetic operator receives a non-numeric operand              |
+| `SEM006` | Invalid boolean operands    | Error    | `BOTH OF` / `EITHER OF` / `WON OF` / `NOT` on non-TROOF         |
+| `SEM007` | Invalid comparison          | Error    | `BOTH SAEM` / `DIFFRINT` operands of incompatible types         |
+| `SEM008` | `IT` has no value           | Error    | `IT` is read, or `O RLY?` used, before any expression statement |
+| `SEM009` | Comparison with `NOOB`      | Error    | A comparison operand is `NOOB`                                  |
+| `SEM010` | Non-TROOF conditional       | Warning  | `IT` has a known non-TROOF type at `O RLY?`                     |
+| `SEM011` | Division by zero            | Error    | `QUOSHUNT OF` / `MOD OF` with a literal `0` divisor             |
 
 Each diagnostic must include:
 

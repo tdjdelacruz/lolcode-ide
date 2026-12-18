@@ -1,4 +1,4 @@
-export * from "./types";
-export * from "./diagnostic";
-export * from "./result";
-export * from "./analyzer";
+export type * from "./types";
+export type * from "./diagnostic";
+export type * from "./result";
+export { SemanticAnalyzer, analyze } from "./analyzer";

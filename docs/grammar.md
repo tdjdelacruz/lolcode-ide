@@ -83,7 +83,8 @@ statement
   | assignment
   | output_statement
   | input_statement
-  | conditional_statement ;
+  | conditional_statement
+  | expression_statement ;
 
 variable_declaration
   = I_HAS_A, identifier, [ ITZ, expression ] ;
@@ -99,7 +100,12 @@ output_item
 
 input_statement
   = GIMMEH, identifier ;
+
+expression_statement
+  = expression ;
 ```
+
+An `expression_statement` is a bare expression on its own line. Its value is stored in the implicit `IT` variable, which is what `O RLY?` tests. An identifier followed by `R` is always an assignment, never an expression statement.
 
 `VISIBLE` is variadic in the language. The MVP parser accepts one or more adjacent expressions until a statement separator or block boundary. The parser must use expression-start tokens and expression parsing rules to determine each argument boundary. The optional `!` no-newline output modifier is deferred in this MVP; if later enabled, add a dedicated token and explicit grammar rule.
 
@@ -189,6 +195,8 @@ Rules:
 
 ## 8. AST contract
 
+> The source of truth is `packages/language-core/src/parser/ast.ts`. The excerpt below shows the shape; the implementation also records `nameSpan` on declarations, assignments and input, and `keywordSpan` on conditionals, so diagnostics can point at the exact token.
+
 Every AST node has a source span. Use discriminated unions so parser and semantic analyzer can exhaustively handle node types.
 
 ```ts
@@ -215,7 +223,9 @@ export type StatementNode =
   | AssignmentNode
   | OutputNode
   | InputNode
-  | ConditionalNode;
+  | ConditionalNode
+  | ExpressionStatementNode
+  | ErrorStatementNode;
 
 export interface VariableDeclarationNode {
   kind: "VariableDeclaration";

@@ -1,31 +1,24 @@
-import type { Token } from "../lexer";
-import type { ProgramNode } from "../parser";
+import type { Diagnostic } from "../common";
+import type { LexerDiagnosticCode, Token } from "../lexer";
+import type { ParserDiagnosticCode, ProgramNode } from "../parser";
+import type { ItState, SemanticDiagnosticCode, SymbolTable } from "../semantic";
 
-export interface AnalysisDiagnostic {
-  code: string;
-  severity: "error" | "warning";
-  message: string;
-  span: {
-    start: {
-      line: number;
-      column: number;
-      offset: number;
-    };
-    end: {
-      line: number;
-      column: number;
-      offset: number;
-    };
-  };
-}
+export type DiagnosticCode =
+  LexerDiagnosticCode | ParserDiagnosticCode | SemanticDiagnosticCode;
+
+export type AnalysisDiagnostic = Diagnostic<DiagnosticCode>;
 
 export interface AnalysisResult {
   source: string;
   tokens: Token[];
   ast: ProgramNode;
+  /** All diagnostics from every stage, ordered by source position. */
   diagnostics: AnalysisDiagnostic[];
   semantic: {
-    symbols: Map<string, import("../semantic").SymbolInfo>;
+    symbols: SymbolTable;
+    it: ItState;
   };
+  errorCount: number;
+  warningCount: number;
   hasErrors: boolean;
 }

@@ -1,18 +1,15 @@
-import type { SourceSpan } from "../lexer";
+import type { Diagnostic } from "../common";
+
 export type ParserDiagnosticCode =
-  | "SYN001"
-  | "SYN002"
-  | "SYN003"
-  | "SYN004"
-  | "SYN005"
-  | "SYN006"
-  | "SYN007"
-  | "SYN008"
-  | "SYN009"
-  | "SYN010";
-export interface ParserDiagnostic {
-  code: ParserDiagnosticCode;
-  severity: "error" | "warning";
-  message: string;
-  span: SourceSpan;
-}
+  | "SYN001" // missing HAI
+  | "SYN002" // missing/unsupported version
+  | "SYN003" // missing KTHXBYE
+  | "SYN004" // expected identifier
+  | "SYN005" // expected expression
+  | "SYN006" // expected AN
+  | "SYN007" // expected conditional block marker
+  | "SYN008" // unexpected token / missing separator
+  | "SYN009" // unsupported (deferred) construct
+  | "SYN010"; // VISIBLE without arguments
+
+export type ParserDiagnostic = Diagnostic<ParserDiagnosticCode>;

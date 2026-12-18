@@ -1,18 +1,20 @@
-import type { LexerDiagnostic } from "../lexer";
-import type { ParserDiagnostic } from "../parser";
-import type { SemanticDiagnostic } from "../semantic";
-import type { AnalysisDiagnostic } from "./results";
+import type { Diagnostic, DiagnosticStage } from "../common";
 
-export function combineDiagnostics(
-  lexerDiagnostics: LexerDiagnostic[],
-  parserDiagnostics: ParserDiagnostic[],
-  semanticDiagnostics: SemanticDiagnostic[],
-): AnalysisDiagnostic[] {
-  return [
-    ...lexerDiagnostics,
-    ...parserDiagnostics,
-    ...semanticDiagnostics,
-  ].sort((a, b) => {
-    return a.span.start.offset - b.span.start.offset;
-  });
+const STAGE_ORDER: Record<DiagnosticStage, number> = {
+  lexer: 0,
+  parser: 1,
+  semantic: 2,
+};
+
+/** Merges per-stage diagnostics into one list ordered by position, then stage. */
+export function combineDiagnostics<D extends Diagnostic>(
+  ...groups: readonly (readonly D[])[]
+): D[] {
+  return groups
+    .flat()
+    .sort(
+      (a, b) =>
+        a.span.start.offset - b.span.start.offset ||
+        STAGE_ORDER[a.stage] - STAGE_ORDER[b.stage],
+    );
 }

@@ -1,5 +1,7 @@
-import type { LexerDiagnostic } from "./diagnostic";
-import type { SourcePosition, SourceSpan } from "./source";
+import { DiagnosticBag, pointSpan } from "../common";
+import type { SourcePosition, SourceSpan } from "../common";
+import type { LexerDiagnosticCode } from "./diagnostic";
+import type { LexerResult } from "./result";
 import type { Token, TokenValue } from "./token";
 import { TokenType } from "./token-types";
 import {
@@ -9,16 +11,30 @@ import {
   matchMultiWordKeyword,
 } from "./keywords";
 
+const STRING_ESCAPES: Readonly<Record<string, string>> = {
+  ")": "\n",
+  ">": "\t",
+  o: "\u0007",
+  '"': '"',
+  ":": ":",
+};
+
+/**
+ * Hand-written scanner. Comments and inline whitespace are discarded;
+ * newlines are kept because they separate statements.
+ */
 export class Scanner {
   private current = 0;
   private line = 1;
   private column = 1;
   private readonly tokens: Token[] = [];
-  private readonly diagnostics: LexerDiagnostic[] = [];
+  private readonly diagnostics = new DiagnosticBag<LexerDiagnosticCode>(
+    "lexer",
+  );
 
   constructor(private readonly source: string) {}
 
-  scanTokens() {
+  scanTokens(): LexerResult {
     while (!this.isAtEnd()) {
       const start = this.position();
       const c = this.peek();
@@ -67,28 +83,30 @@ export class Scanner {
       this.scanInvalid(start);
     }
 
-    const p = this.position();
     this.tokens.push({
       type: TokenType.EOF,
       lexeme: "",
-      span: { start: p, end: p },
+      span: pointSpan(this.position()),
     });
-    return { tokens: this.tokens, diagnostics: this.diagnostics };
+    return { tokens: this.tokens, diagnostics: this.diagnostics.toArray() };
   }
 
   private scanIdentifier(start: SourcePosition) {
     while (isIdentifierPart(this.peek())) this.advance();
     const word = this.source.slice(start.offset, this.current);
-    const type = getSingleWordKeyword(word);
-    if (type === TokenType.WIN) this.addToken(type, start, true);
-    else if (type === TokenType.FAIL) this.addToken(type, start, false);
-    else if (type === TokenType.NOOB) this.addToken(type, start, null);
-    else
-      this.addToken(
-        type ?? TokenType.IDENTIFIER,
-        start,
-        type ? undefined : word,
-      );
+    const keyword = getSingleWordKeyword(word);
+    switch (keyword) {
+      case undefined:
+        return this.addToken(TokenType.IDENTIFIER, start, word);
+      case TokenType.WIN:
+        return this.addToken(keyword, start, true);
+      case TokenType.FAIL:
+        return this.addToken(keyword, start, false);
+      case TokenType.NOOB:
+        return this.addToken(keyword, start, null);
+      default:
+        return this.addToken(keyword, start);
+    }
   }
 
   private scanNumber(start: SourcePosition) {
@@ -118,15 +136,8 @@ export class Scanner {
 
   private scanString(start: SourcePosition) {
     this.advance();
-    let value = "",
-      closed = false;
-    const escapes: Record<string, string> = {
-      ")": "\n",
-      ">": "\t",
-      o: "\u0007",
-      '"': '"',
-      ":": ":",
-    };
+    let value = "";
+    let closed = false;
     while (!this.isAtEnd() && !this.isNewline()) {
       const c = this.peek();
       if (c === '"') {
@@ -138,8 +149,8 @@ export class Scanner {
         const escapeStart = this.position();
         this.advance();
         const next = this.peek();
-        if (next !== undefined && Object.hasOwn(escapes, next)) {
-          value += escapes[next];
+        if (next !== undefined && Object.hasOwn(STRING_ESCAPES, next)) {
+          value += STRING_ESCAPES[next];
           this.advance();
         } else if (next !== undefined) {
           this.advance();
@@ -213,10 +224,10 @@ export class Scanner {
     for (let i = 0; i < word.length; i++) this.advance();
   }
   private isNumberStart() {
-    const c = this.peek(),
-      n = this.peekNext();
+    const isDigit = (c: string | undefined) =>
+      c !== undefined && c >= "0" && c <= "9";
     return (
-      (!!c && /^[0-9]$/.test(c)) || (c === "-" && !!n && /^[0-9]$/.test(n))
+      isDigit(this.peek()) || (this.peek() === "-" && isDigit(this.peekNext()))
     );
   }
   private isNumericPart(c: string | undefined) {
@@ -231,15 +242,15 @@ export class Scanner {
       lexeme: this.source.slice(start.offset, this.current),
       span: { start, end: this.position() },
     };
-    if (value !== undefined || type === TokenType.NOOB) token.value = value;
+    if (value !== undefined) token.value = value;
     this.tokens.push(token);
   }
   private diagnostic(
-    code: LexerDiagnostic["code"],
+    code: LexerDiagnosticCode,
     message: string,
     span: SourceSpan,
   ) {
-    this.diagnostics.push({ code, severity: "error", message, span });
+    this.diagnostics.error(code, message, span);
   }
   private position(): SourcePosition {
     return { line: this.line, column: this.column, offset: this.current };

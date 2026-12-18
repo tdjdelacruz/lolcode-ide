@@ -1,61 +1,90 @@
-import { AlertCircle, AlertTriangle, CheckCircle2 } from "lucide-react";
-import type { AnalysisResult } from "../../lib/language";
-export function DiagnosticsPanel({
-  result,
-}: {
-  result: AnalysisResult | null;
-}) {
-  const items = result?.diagnostics ?? [];
+import {
+  AlertCircle,
+  AlertTriangle,
+  CheckCircle2,
+  CornerDownRight,
+  XCircle,
+} from "lucide-react";
+import type { AnalysisResult } from "@lolcode/language-core";
+import { useWorkspace } from "../../state/workspace";
+import { ResultPanel, formatPosition } from "./ResultPanel";
+
+export function DiagnosticsPanel({ result }: { result: AnalysisResult }) {
+  const revealSpan = useWorkspace((s) => s.revealSpan);
+  const { diagnostics, errorCount, warningCount } = result;
+
+  const summary =
+    diagnostics.length === 0 ? null : (
+      <span
+        className={
+          errorCount > 0 ? "result-state error" : "result-state warning"
+        }
+      >
+        {[
+          errorCount && `${errorCount} error${errorCount === 1 ? "" : "s"}`,
+          warningCount &&
+            `${warningCount} warning${warningCount === 1 ? "" : "s"}`,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      </span>
+    );
+
   return (
-    <section className="panel result-panel">
-      <div className="panel-heading">
-        <div className="panel-title">
-          <AlertCircle size={16} /> Problems{" "}
-          <span className="count-badge">{items.length}</span>
-        </div>
-        {result && (
-          <span
-            className={
-              result.hasErrors ? "result-state error" : "result-state success"
-            }
-          >
-            {result.hasErrors ? "Issues found" : "No issues"}
-          </span>
-        )}
-      </div>
-      {!result ? (
-        <div className="empty-state">
-          Press <strong>Analyze</strong> to inspect your program.
-        </div>
-      ) : items.length === 0 ? (
+    <ResultPanel
+      icon={AlertCircle}
+      title="Problems"
+      count={diagnostics.length}
+      actions={summary}
+    >
+      {diagnostics.length === 0 ? (
         <div className="success-state">
           <CheckCircle2 size={20} />
           <div>
             <strong>Looks good!</strong>
-            <span>No lexical, syntax, or semantic errors were reported.</span>
+            <span>No lexical, syntax, or semantic problems were found.</span>
           </div>
         </div>
       ) : (
-        <div className="diagnostic-list">
-          {items.map((d, i) => (
-            <div
-              className="diagnostic-row"
-              key={`${d.code}-${d.span.start.offset}-${i}`}
-            >
-              <AlertTriangle size={16} className="diagnostic-icon" />
-              <div className="diagnostic-content">
-                <div className="diagnostic-meta">
-                  <strong>{d.code}</strong>
-                  <span>
-                    Line {d.span.start.line}, Col {d.span.start.column}
-                  </span>
-                </div>
-                <p>{d.message}</p>
-              </div>
-            </div>
-          ))}
-        </div>
+        <ul className="diagnostic-list">
+          {diagnostics.map((d, i) => {
+            const Icon = d.severity === "error" ? XCircle : AlertTriangle;
+            return (
+              <li
+                key={`${d.code}-${d.span.start.offset}-${i}`}
+                className={`diagnostic-row severity-${d.severity}`}
+              >
+                <button
+                  type="button"
+                  className="diagnostic-main"
+                  onClick={() => revealSpan(d.span)}
+                >
+                  <Icon size={16} className="diagnostic-icon" />
+                  <div className="diagnostic-content">
+                    <div className="diagnostic-meta">
+                      <strong>{d.code}</strong>
+                      <span className="stage-tag">{d.stage}</span>
+                      <span>Ln {formatPosition(d.span.start)}</span>
+                    </div>
+                    <p>{d.message}</p>
+                  </div>
+                </button>
+                {d.related?.map((r, j) => (
+                  <button
+                    key={j}
+                    type="button"
+                    className="diagnostic-related"
+                    onClick={() => revealSpan(r.span)}
+                  >
+                    <CornerDownRight size={13} /> {r.message}{" "}
+                    <span>Ln {formatPosition(r.span.start)}</span>
+                  </button>
+                ))}
+              </li>
+            );
+          })}
+        </ul>
       )}
-    </section>
+    </ResultPanel>
   );
 }
