@@ -10,6 +10,9 @@ const corePath = fileURLToPath(
 // source through the `@lolcode/language-core` alias (mirrored in tsconfig.json).
 export default defineConfig({
   root: "apps/web",
+  // Relative asset URLs so the build works from any sub-path, e.g. GitHub
+  // Pages at https://<user>.github.io/lolcode-ide/.
+  base: "./",
   plugins: [react()],
   resolve: {
     alias: { "@lolcode/language-core": corePath },
