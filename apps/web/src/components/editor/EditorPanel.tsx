@@ -24,6 +24,8 @@ export function EditorPanel({ result }: EditorPanelProps) {
   const resetCode = useWorkspace((s) => s.resetCode);
   const reveal = useWorkspace((s) => s.reveal);
 
+  const loadedExample = examples.find((x) => x.code === code)?.name ?? "";
+
   const monacoRef = useRef<Monaco | null>(null);
   const editorRef = useRef<CodeEditor | null>(null);
   // Language providers are registered once and read the latest result from here.
@@ -72,7 +74,7 @@ export function EditorPanel({ result }: EditorPanelProps) {
           <select
             className="example-select"
             aria-label="Load an example program"
-            value=""
+            value={loadedExample}
             onChange={(e) => {
               const example = examples.find((x) => x.name === e.target.value);
               if (example) setCode(example.code);
