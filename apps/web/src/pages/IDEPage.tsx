@@ -1,6 +1,17 @@
-import { AlertCircle, Braces, ListTree, Rows3 } from "lucide-react";
+import { useRef } from "react";
+import type { CSSProperties } from "react";
+import {
+  AlertCircle,
+  Braces,
+  ListTree,
+  PanelRightClose,
+  PanelRightOpen,
+  Rows3,
+} from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import type { AnalysisResult } from "@lolcode/language-core";
 import { EditorPanel } from "../components/editor/EditorPanel";
+import { Splitter } from "../components/layout/Splitter";
 import { AstPanel } from "../components/panels/AstPanel";
 import { DiagnosticsPanel } from "../components/panels/DiagnosticsPanel";
 import { EmptyState } from "../components/panels/ResultPanel";
@@ -28,6 +39,11 @@ export function IDEPage() {
   const code = useWorkspace((s) => s.code);
   const tab = useWorkspace((s) => s.tab);
   const setTab = useWorkspace((s) => s.setTab);
+  const layout = useWorkspace((s) => s.layout);
+  const setEditorRatio = useWorkspace((s) => s.setEditorRatio);
+  const resetEditorRatio = useWorkspace((s) => s.resetEditorRatio);
+  const toggleResults = useWorkspace((s) => s.toggleResults);
+  const gridRef = useRef<HTMLDivElement>(null);
   const analysis = useAnalysis(code);
   const result = analysis.status === "ok" ? analysis.result : null;
   const lineCount = code.split(/\r\n|\r|\n/).length;
@@ -47,54 +63,75 @@ export function IDEPage() {
         <StatusChip analysis={analysis} />
       </div>
 
-      <div className="workbench-grid">
+      <div
+        ref={gridRef}
+        className={
+          layout.resultsCollapsed
+            ? "workbench-grid results-collapsed"
+            : "workbench-grid"
+        }
+        style={{ "--editor-ratio": layout.editorRatio } as CSSProperties}
+      >
         <EditorPanel result={result} />
-        <div className="right-column">
-          <div className="result-tabs" role="tablist">
-            {TABS.map(({ id, label, icon: Icon }) => (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                aria-selected={tab === id}
-                className={tab === id ? "result-tab active" : "result-tab"}
-                onClick={() => setTab(id)}
-              >
-                <Icon size={15} /> {label}
-                {id === "problems" &&
-                  result &&
-                  result.diagnostics.length > 0 && (
-                    <span
+        {layout.resultsCollapsed ? (
+          <ResultsRail result={result} onExpand={toggleResults} />
+        ) : (
+          <>
+            <Splitter
+              containerRef={gridRef}
+              ratio={layout.editorRatio}
+              onChange={setEditorRatio}
+              onReset={resetEditorRatio}
+            />
+            <div className="right-column">
+              <div className="result-tabs">
+                <div className="result-tab-list" role="tablist">
+                  {TABS.map(({ id, label, icon: Icon }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      role="tab"
+                      aria-selected={tab === id}
                       className={
-                        result.hasErrors
-                          ? "tab-badge error"
-                          : "tab-badge warning"
+                        tab === id ? "result-tab active" : "result-tab"
                       }
+                      onClick={() => setTab(id)}
                     >
-                      {result.diagnostics.length}
-                    </span>
-                  )}
-              </button>
-            ))}
-          </div>
-          {result ? (
-            <ActivePanel result={result} />
-          ) : (
-            <section className="panel result-panel">
-              <EmptyState>
-                The analyzer hit an internal error. Details are in the browser
-                console.
-              </EmptyState>
-            </section>
-          )}
-          <div className="analysis-footnote">
-            <span>
-              {lineCount} lines
-              {result ? ` · ${result.tokens.length} tokens` : ""}
-            </span>
-            <span>Your code is saved in this browser</span>
-          </div>
-        </div>
+                      <Icon size={15} /> {label}
+                      {id === "problems" && <ProblemBadge result={result} />}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  className="icon-button collapse-results"
+                  onClick={toggleResults}
+                  title="Hide results panel"
+                  aria-label="Hide results panel"
+                >
+                  <PanelRightClose size={15} />
+                </button>
+              </div>
+              {result ? (
+                <ActivePanel result={result} />
+              ) : (
+                <section className="panel result-panel">
+                  <EmptyState>
+                    The analyzer hit an internal error. Details are in the
+                    browser console.
+                  </EmptyState>
+                </section>
+              )}
+              <div className="analysis-footnote">
+                <span>
+                  {lineCount} lines
+                  {result ? ` · ${result.tokens.length} tokens` : ""}
+                </span>
+                <span>Your code is saved in this browser</span>
+              </div>
+            </div>
+          </>
+        )}
       </div>
 
       <footer className="app-footer">
@@ -104,6 +141,41 @@ export function IDEPage() {
         </span>
       </footer>
     </main>
+  );
+}
+
+/** Problem count, colored red for errors and yellow for warnings only. */
+function ProblemBadge({ result }: { result: AnalysisResult | null }) {
+  if (!result || result.diagnostics.length === 0) return null;
+  return (
+    <span
+      className={result.hasErrors ? "tab-badge error" : "tab-badge warning"}
+    >
+      {result.diagnostics.length}
+    </span>
+  );
+}
+
+/** Narrow strip shown in place of the results column while it is collapsed. */
+function ResultsRail({
+  result,
+  onExpand,
+}: {
+  result: AnalysisResult | null;
+  onExpand: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="panel results-rail"
+      onClick={onExpand}
+      title="Show results panel"
+      aria-label="Show results panel"
+    >
+      <PanelRightOpen size={16} />
+      <AlertCircle size={15} className="rail-icon" />
+      <ProblemBadge result={result} />
+    </button>
   );
 }
 

@@ -9,7 +9,7 @@ import {
   THEME_ID,
   registerLolcode,
   setDiagnosticMarkers,
-} from "../../editor/lolcode-language";
+} from "../../editor";
 import { useWorkspace } from "../../state/workspace";
 
 type CodeEditor = Parameters<OnMount>[0];

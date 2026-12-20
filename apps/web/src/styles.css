@@ -145,11 +145,67 @@ button {
   gap: 8px;
 }
 .workbench-grid {
+  --editor-ratio: 0.6;
   display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(360px, 0.85fr);
-  gap: 16px;
+  /* editor | splitter | results; the ratio comes from the workspace store. */
+  grid-template-columns:
+    minmax(0, calc(var(--editor-ratio) * 100%))
+    10px minmax(0, 1fr);
   /* Fixed height so long result lists scroll inside their panel. */
   height: max(650px, calc(100vh - 230px));
+}
+.workbench-grid.results-collapsed {
+  grid-template-columns: minmax(0, 1fr) 44px;
+  gap: 10px;
+}
+.splitter {
+  position: relative;
+  cursor: col-resize;
+  touch-action: none;
+  border-radius: 4px;
+}
+.splitter::after {
+  content: "";
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  left: 4px;
+  width: 2px;
+  border-radius: 1px;
+  background: #2c2e39;
+  transition: background 120ms;
+}
+.splitter:hover::after,
+.splitter:focus-visible::after,
+body.is-resizing .splitter::after {
+  background: #a58bff;
+}
+.splitter:focus-visible {
+  outline: none;
+}
+body.is-resizing {
+  cursor: col-resize;
+  user-select: none;
+}
+/* Keep Monaco from swallowing pointer events mid-drag. */
+body.is-resizing .editor-wrap {
+  pointer-events: none;
+}
+.results-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 0;
+  color: #a995ff;
+  cursor: pointer;
+}
+.results-rail:hover {
+  border-color: #41404e;
+  background: #1d1e27;
+}
+.results-rail .rail-icon {
+  color: #858795;
 }
 .panel {
   background: #191a22;
@@ -229,9 +285,32 @@ button {
 }
 .result-tabs {
   display: flex;
-  gap: 4px;
+  justify-content: space-between;
+  align-items: center;
   border-bottom: 1px solid #2c2e39;
   padding: 0 5px;
+}
+.result-tab-list {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+}
+.collapse-results {
+  flex-shrink: 0;
+}
+/* Tighten the tab bar when the results column is dragged narrow. */
+.right-column {
+  container-type: inline-size;
+}
+@container (max-width: 480px) {
+  .result-tabs .result-tab {
+    padding: 12px 8px;
+    gap: 5px;
+  }
+  .result-tabs .result-tab svg {
+    display: none;
+  }
 }
 .result-tab {
   display: flex;
@@ -617,8 +696,19 @@ th {
   font-size: 11px;
 }
 @media (max-width: 900px) {
-  .workbench-grid {
+  .workbench-grid,
+  .workbench-grid.results-collapsed {
     grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  .splitter,
+  .collapse-results {
+    display: none;
+  }
+  .results-rail {
+    flex-direction: row;
+    justify-content: center;
+    padding: 10px;
   }
   .workbench-grid {
     height: auto;
